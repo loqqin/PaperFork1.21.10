@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 23:39:45 +0200
+Subject: [PATCH] loqqin stale held item on use
+
+
+diff --git a/net/minecraft/server/level/ServerPlayerGameMode.java b/net/minecraft/server/level/ServerPlayerGameMode.java
+index bcbf4342694eed432f829a2e2a328575c61b99fc..0ded51113c0c6e305984fd4d8e4fa2f9ac20b749 100644
+--- a/net/minecraft/server/level/ServerPlayerGameMode.java
++++ b/net/minecraft/server/level/ServerPlayerGameMode.java
+@@ -567,6 +567,13 @@ public class ServerPlayerGameMode {
+                 }
+             }
+ 
++            // loqqin start - листенер PlayerInteractEvent мог забрать или заменить предмет в руке: itemStack уже не в инвентаре,
++            // а UseOnContext берёт предмет из руки заново, и useOn ставил бы/тратил новый предмет, откатывая при отмене только старый
++            if (player.getItemInHand(hand) != itemStack) {
++                this.player.containerMenu.forceHeldSlot(hand);
++                return InteractionResult.PASS;
++            }
++            // loqqin end
+             if (!itemStack.isEmpty() && !this.interactResult) { // Spigot -  add !this.interactResult SPIGOT-764
+                 UseOnContext context = new UseOnContext(player, hand, hitResult);
+                 InteractionResult success;
