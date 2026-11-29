@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 19:39:41 +0200
+Subject: [PATCH] loqqin skip stronghold precompute without structures
+
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index ceae6b2ccce4742755d85adc7d5cbf43f70a2493..ba45f5dd03ce0235a1270acd75aa3fe607d600b1 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -692,7 +692,12 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             () -> server.overworld().getDataStorage()
+             , savedDataStorage // Paper - initialize SavedDataStorage earlier
+         );
+-        this.chunkSource.getGeneratorState().ensureStructuresGenerated();
++        // loqqin start - без структур позиции колец (крепости) никто не читает: генерация структур и findNearestMapStructure
++        // выходят по generateStructures, а getRingPositionsFor/getPlacementsForStructure считают их лениво сами
++        if (worldGenSettings.options().generateStructures()) {
++            this.chunkSource.getGeneratorState().ensureStructuresGenerated();
++        }
++        // loqqin end
+         this.portalForcer = new PortalForcer(this);
+         if (this.canHaveWeather()) {
+             this.prepareWeather(this.weatherData); // Paper - per-level WeatherData
