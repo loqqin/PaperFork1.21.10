@@ -206,8 +206,31 @@ dependencies {
         to.attribute(jarSignatureStripped, true).attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
     }
 }
-configurations.runtimeClasspath {
+
+// The bundler derives library paths from artifact identifiers. A transformed artifact loses its
+// ModuleComponentArtifactIdentifier together with the classifier, so the netty natives linux-x86_64/linux-aarch_64 would
+// collapse into one path. Keep the untransformed runtimeClasspath artifacts (and their identifiers) and only swap the
+// configurate files for the unsigned ones from an artifact view.
+val signatureStrippedRuntime = configurations.runtimeClasspath.get().incoming.artifactView {
     attributes.attribute(jarSignatureStripped, true)
+}
+tasks.withType<io.papermc.paperweight.tasks.CreateBundlerJar>().configureEach {
+    val runtimeArtifacts = configurations.runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }
+    val strippedArtifacts = signatureStrippedRuntime.artifacts.resolvedArtifacts
+    libraryArtifactsFiles.from(signatureStrippedRuntime.files)
+    libraryArtifacts.set(runtimeArtifacts.zip(strippedArtifacts) { artifacts, stripped ->
+        val unsignedFiles = stripped.map { it.file }.filter { it.name.startsWith("configurate-") }.associateBy { it.name }
+        artifacts.filter {
+            val id = it.id.componentIdentifier
+            id is org.gradle.api.artifacts.component.ModuleComponentIdentifier || id is org.gradle.api.artifacts.component.ProjectComponentIdentifier
+        }.sortedBy { it.id.displayName }.map {
+            val artifact = objects.newInstance(io.papermc.paperweight.tasks.CreateBundlerJar.LibraryArtifact::class)
+            artifact.id.set(it.id)
+            artifact.path.set(unsignedFiles[it.file.name] ?: it.file)
+            artifact.variant.set(it.variant)
+            artifact
+        }
+    })
 }
 
 tasks.jar {
