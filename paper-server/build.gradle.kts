@@ -2,6 +2,9 @@ import io.papermc.fill.model.BuildChannel
 import io.papermc.paperweight.attribute.DevBundleOutput
 import io.papermc.paperweight.util.*
 import java.time.Instant
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     `java-library`
@@ -159,6 +162,52 @@ dependencies {
     // Spark
     implementation("me.lucko:spark-api:0.1-20240720.200737-2")
     implementation("me.lucko:spark-paper:1.10.180")
+}
+
+// Classes from signed jars are excluded from the JVM AOT cache ("Skipping ...: Signed JAR"), which also drops the Paper
+// configuration classes depending on configurate. Strip the signature from configurate in the runtime classpath, so the
+// bundler ships unsigned jars and their sha256 in libraries.list matches. Vanilla libraries (e.g. azure-json) are left
+// untouched: the bundler reuses the vanilla hash for them.
+abstract class StripJarSignature : TransformAction<TransformParameters.None> {
+    @get:InputArtifact
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val inputArtifact: Provider<FileSystemLocation>
+
+    override fun transform(outputs: TransformOutputs) {
+        val input = inputArtifact.get().asFile
+        if (!input.name.startsWith("configurate-")) {
+            outputs.file(inputArtifact)
+            return
+        }
+        val signatureFile = Regex("META-INF/[^/]+\\.(SF|RSA|DSA|EC)|META-INF/SIG-[^/]+", RegexOption.IGNORE_CASE)
+        ZipFile(input).use { zip ->
+            ZipOutputStream(outputs.file(input.name).outputStream()).use { out ->
+                for (entry in zip.entries()) {
+                    if (signatureFile.matches(entry.name)) {
+                        continue
+                    }
+                    val copy = ZipEntry(entry.name)
+                    copy.time = entry.time
+                    out.putNextEntry(copy)
+                    zip.getInputStream(entry).use { it.copyTo(out) }
+                    out.closeEntry()
+                }
+            }
+        }
+    }
+}
+
+val jarSignatureStripped: Attribute<Boolean> = Attribute.of("io.papermc.paper.jarSignatureStripped", Boolean::class.javaObjectType)
+dependencies {
+    attributesSchema.attribute(jarSignatureStripped)
+    artifactTypes.getByName(ArtifactTypeDefinition.JAR_TYPE).attributes.attribute(jarSignatureStripped, false)
+    registerTransform(StripJarSignature::class) {
+        from.attribute(jarSignatureStripped, false).attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
+        to.attribute(jarSignatureStripped, true).attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
+    }
+}
+configurations.runtimeClasspath {
+    attributes.attribute(jarSignatureStripped, true)
 }
 
 tasks.jar {
