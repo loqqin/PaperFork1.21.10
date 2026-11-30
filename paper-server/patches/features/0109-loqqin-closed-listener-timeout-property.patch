@@ -5,7 +5,7 @@ Subject: [PATCH] loqqin closed listener timeout property
 
 
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index bcd3c74c47917218d3ad62fddb074a8a88cc2393..2b06d4049d04406a675490cbff32ad6067b790a2 100644
+index bcd3c74c47917218d3ad62fddb074a8a88cc2393..687584df10936258c14f50d72924bf77803a5f75 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 @@ -52,6 +52,11 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
@@ -15,7 +15,7 @@ index bcd3c74c47917218d3ad62fddb074a8a88cc2393..2b06d4049d04406a675490cbff32ad60
 +    // loqqin start - сколько ждать ответа клиента после терминального пакета (например, ClientboundFinishConfigurationPacket).
 +    // клиент отвечает на него с главного потока, и если тот подвис на применении ресурспаков, 15 секунд не хватает.
 +    // выше paper.readtimeout поднимать бесполезно: после закрытия keepalive не шлются, и раньше сработает ReadTimeoutHandler
-+    private static final long CLOSED_LISTENER_TIMEOUT = Long.getLong("paper.closedListenerTimeout", 15000L);
++    private static final long LOQQIN_CLOSED_LISTENER_TIMEOUT = Long.getLong("paper.closedListenerTimeout", 15000L);
 +    // loqqin end
      protected static final net.minecraft.resources.Identifier MINECRAFT_BRAND = net.minecraft.resources.Identifier.withDefaultNamespace("brand"); // Paper - Brand support
      // Paper start - retain certain values
@@ -26,8 +26,8 @@ index bcd3c74c47917218d3ad62fddb074a8a88cc2393..2b06d4049d04406a675490cbff32ad60
          if (this.closed) {
 -            if (now - this.closedListenerTime >= 15000L) {
 -                LOGGER.info("{} was kicked due to closed listener timeout (waited 15s after terminal packet)!", this.playerProfile().name());
-+            if (now - this.closedListenerTime >= CLOSED_LISTENER_TIMEOUT) { // loqqin - closed listener timeout property
-+                LOGGER.info("{} was kicked due to closed listener timeout (waited {}ms after terminal packet)!", this.playerProfile().name(), CLOSED_LISTENER_TIMEOUT); // loqqin - closed listener timeout property
++            if (now - this.closedListenerTime >= LOQQIN_CLOSED_LISTENER_TIMEOUT) { // loqqin - closed listener timeout property
++                LOGGER.info("{} was kicked due to closed listener timeout (waited {}ms after terminal packet)!", this.playerProfile().name(), LOQQIN_CLOSED_LISTENER_TIMEOUT); // loqqin - closed listener timeout property
                  this.disconnect(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT); // Paper - kick event cause
              }
  
