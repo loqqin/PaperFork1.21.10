@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 23:11:59 +0200
+Subject: [PATCH] loqqin temporary maps not saved
+
+
+diff --git a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
+index f05ab5fdab4cb587974e2864e859e49375f8165e..f3f711dbb39b47eba655cd7c2e40eb1c5ef98693 100644
+--- a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
++++ b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
+@@ -82,6 +82,14 @@ public class MapItemSavedData extends SavedData {
+     public java.util.UUID uniqueId;
+     public MapId id;
+     // CraftBukkit end
++    // loqqin start - одноразовые карты плагина (данжи, меню) живут только в памяти и не пишутся на диск
++    public boolean loqqinTemporary;
++
++    @Override
++    public boolean isDirty() {
++        return !this.loqqinTemporary && super.isDirty();
++    }
++    // loqqin end
+ 
+     public static SavedDataType<MapItemSavedData> type(final MapId id) {
+         return new SavedDataType<>(Identifier.withDefaultNamespace(id.key()), () -> {
