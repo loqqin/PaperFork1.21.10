@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:15:48 +0200
+Subject: [PATCH] loqqin fakeblocks lookup
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java b/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
+index f5acc250d2ec628ff326ebe15c49ff793a8270ea..45462ddc1b54db1e9a4cd65fa8fb468466cc1e0f 100644
+--- a/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
++++ b/ca/spottedleaf/moonrise/patches/collisions/CollisionUtil.java
+@@ -1950,6 +1950,16 @@ public final class CollisionUtil {
+             fakeViewer = entity.getPhysicsViewer();
+             fakeLevel = serverLevel;
+         }
++        // null - фейков нет, проход по блокам ванильный
++        java.util.function.Function<BlockPos, BlockState> fakeLookup = null;
++        if (fakeViewer != null) {
++            try {
++                fakeLookup = FakeBlocks.lookup.apply(fakeViewer, fakeLevel);
++            } catch (Throwable throwable) {
++                throwable.printStackTrace();
++            }
++        }
++        final BlockPos.MutableBlockPos fakePos = new BlockPos.MutableBlockPos();
+         // loqqin end
+ 
+         for (int currChunkZ = minChunkZ; currChunkZ <= maxChunkZ; ++currChunkZ) {
+@@ -1977,12 +1987,13 @@ public final class CollisionUtil {
+                         continue;
+                     }
+                     final LevelChunkSection section = sections[sectionIdx];
+-                    if (section.hasOnlyAir()) {
++                    if (section.hasOnlyAir() && fakeLookup == null) { // loqqin - фейковый блок может стоять в пустой секции
+                         // empty
+                         continue;
+                     }
+ 
+-                    final boolean hasSpecial = ((BlockCountingChunkSection)section).moonrise$hasSpecialCollidingBlocks();
++                    // loqqin - фейковые блоки не учтены в счётчике особых блоков секции, поэтому края проверяются всегда
++                    final boolean hasSpecial = fakeLookup != null || ((BlockCountingChunkSection)section).moonrise$hasSpecialCollidingBlocks();
+                     final int sectionAdjust = !hasSpecial ? 1 : 0;
+ 
+                     final PalettedContainer<BlockState> blocks = section.getStates();
+@@ -2010,13 +2021,18 @@ public final class CollisionUtil {
+                                 }
+ 
+                                 BlockState blockData = blocks.get(localBlockIndex);
+-                                try {
+-                                    if (fakeViewer != null) {
+-                                        blockData = FakeBlocks.function.apply(fakeViewer, new BlockPos(blockX, blockY, blockZ), fakeLevel);
++                                // loqqin start
++                                if (fakeLookup != null) {
++                                    try {
++                                        final BlockState fake = fakeLookup.apply(fakePos.set(blockX, blockY, blockZ));
++                                        if (fake != null) {
++                                            blockData = fake;
++                                        }
++                                    } catch (Throwable throwable) {
++                                        throwable.printStackTrace();
+                                     }
+-                                } catch (Throwable throwable) {
+-                                    throwable.printStackTrace();
+                                 }
++                                // loqqin end
+ 
+                                 if (((CollisionBlockState)blockData).moonrise$emptyContextCollisionShape()) {
+                                     continue;
+diff --git a/net/FakeBlocks.java b/net/FakeBlocks.java
+index 9c508964aa5d0549ed2375e5c092b511056b1d61..4385a00fb4dfda81721346f42295c92f3905d807 100644
+--- a/net/FakeBlocks.java
++++ b/net/FakeBlocks.java
+@@ -6,11 +6,19 @@ import net.minecraft.server.level.ServerPlayer;
+ import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.block.state.BlockState;
+ import org.apache.commons.lang3.function.TriFunction;
++import org.jspecify.annotations.Nullable;
+ 
+ import java.util.function.BiFunction;
++import java.util.function.Function;
+ 
+ public class FakeBlocks {
+   public static TriFunction<ServerPlayer, BlockPos, ServerLevel, BlockState> function = (serverPlayer, blockPos, serverLevel) -> {
+     return serverLevel.getBlockState(blockPos);
+   };
++
++  /**
++   * Для проходов по многим блокам: берётся один раз на проход. null - у игрока нет фейковых блоков в этом мире.
++   * Возвращённая функция отдаёт фейковый блок на позиции или null, если там настоящий. Позицию не сохраняет, можно передавать MutableBlockPos
++   */
++  public static BiFunction<ServerPlayer, ServerLevel, @Nullable Function<BlockPos, @Nullable BlockState>> lookup = (serverPlayer, serverLevel) -> null;
+ }
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index f1147ffde06f93ba42eda2b516bb248cb08fda11..b5a20041607454e180ccd4733866f7c72209313b 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -423,6 +423,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         // loqqin start - луч сущности с physicsViewer (снаряд игрока) видит фейковые блоки этого игрока
+         final Entity clipEntity = clipContext.getEntity();
+         final net.minecraft.server.level.ServerPlayer fakeViewer = clipEntity == null || !(level instanceof ServerLevel) ? null : clipEntity.getPhysicsViewer();
++        final java.util.function.Function<BlockPos, BlockState> fakeLookup = fakeViewer == null ? null : net.FakeBlocks.lookup.apply(fakeViewer, (ServerLevel) level);
+         // loqqin end
+ 
+         for (;;) {
+@@ -449,8 +450,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+             BlockState blockState = lastSection == null ? null : lastSection.get((currX & 15) | ((currZ & 15) << 4) | ((currY & 15) << (4+4)));
+             // loqqin start
+-            if (fakeViewer != null && lastSection != null) {
+-                blockState = net.FakeBlocks.function.apply(fakeViewer, currPos.immutable(), (ServerLevel) level);
++            if (fakeLookup != null && lastSection != null) {
++                final BlockState fake = fakeLookup.apply(currPos);
++                if (fake != null) {
++                    blockState = fake;
++                }
+             }
+             // loqqin end
+             if (blockState != null && !blockState.isAir()) {
+diff --git a/net/minecraft/world/level/PathNavigationRegion.java b/net/minecraft/world/level/PathNavigationRegion.java
+index 18182c5bca9cf24bbe895e827c46e0888f25f69f..761c9da8ed8d1dbf1a1915ce12c777219364f5d5 100644
+--- a/net/minecraft/world/level/PathNavigationRegion.java
++++ b/net/minecraft/world/level/PathNavigationRegion.java
+@@ -31,14 +31,11 @@ public class PathNavigationRegion implements CollisionGetter {
+     protected final Level level;
+     private final Supplier<Holder<Biome>> plains;
+     // loqqin start - патчфайндер моба с physicsViewer видит фейковые блоки этого игрока (net.FakeBlocks), как их видит его клиент
+-    private final net.minecraft.server.level.@Nullable ServerPlayer fakeViewer;
++    // null - фейков нет, регион читает только настоящие блоки
++    private final java.util.function.@Nullable Function<BlockPos, @Nullable BlockState> fakeLookup;
+ 
+-    // только в загруженных чанках региона: в остальных FakeBlocks.function загрузил бы чанк через level.getBlockState
+     private @Nullable BlockState getFakeBlockState(final BlockPos pos) {
+-        if (this.fakeViewer == null || this.getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4) == null) {
+-            return null;
+-        }
+-        return net.FakeBlocks.function.apply(this.fakeViewer, pos.immutable(), (net.minecraft.server.level.ServerLevel) this.level);
++        return this.fakeLookup == null ? null : this.fakeLookup.apply(pos);
+     }
+ 
+     public PathNavigationRegion(final Level level, final BlockPos start, final BlockPos end) {
+@@ -48,7 +45,7 @@ public class PathNavigationRegion implements CollisionGetter {
+ 
+     public PathNavigationRegion(final Level level, final BlockPos start, final BlockPos end, final net.minecraft.server.level.@Nullable ServerPlayer fakeViewer) { // loqqin
+         this.level = level;
+-        this.fakeViewer = level instanceof net.minecraft.server.level.ServerLevel ? fakeViewer : null; // loqqin
++        this.fakeLookup = fakeViewer != null && level instanceof net.minecraft.server.level.ServerLevel serverLevel ? net.FakeBlocks.lookup.apply(fakeViewer, serverLevel) : null; // loqqin
+         this.plains = Suppliers.memoize(() -> level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS));
+         this.centerX = SectionPos.blockToSectionCoord(start.getX());
+         this.centerZ = SectionPos.blockToSectionCoord(start.getZ());
+@@ -137,8 +134,8 @@ public class PathNavigationRegion implements CollisionGetter {
+ 
+     @Override
+     public BlockGetter getChunkForCollisions(final int chunkX, final int chunkZ) {
+-        // loqqin - BlockCollisions читает блоки из чанка напрямую, а регион с fakeViewer подменяет их в getBlockState
+-        if (this.fakeViewer != null) {
++        // loqqin - BlockCollisions читает блоки из чанка напрямую, а регион с фейками подменяет их в getBlockState
++        if (this.fakeLookup != null) {
+             return this;
+         }
+         return this.getChunk(chunkX, chunkZ);
