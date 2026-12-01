@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:36:00 +0200
+Subject: [PATCH] loqqin fakeblocks path type cache
+
+
+diff --git a/net/minecraft/world/level/pathfinder/PathfindingContext.java b/net/minecraft/world/level/pathfinder/PathfindingContext.java
+index aabe673ee8e318115f9d0da72ca059cc9e05fc65..a1cb51db1a9a868468a1947ae9385b8986a77ef1 100644
+--- a/net/minecraft/world/level/pathfinder/PathfindingContext.java
++++ b/net/minecraft/world/level/pathfinder/PathfindingContext.java
+@@ -12,21 +12,27 @@ public class PathfindingContext {
+     private final @Nullable PathTypeCache cache;
+     private final BlockPos mobPosition;
+     private final BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
++    // loqqin - фейковые блоки physicsViewer моба, null - фейков нет
++    private final java.util.function.@Nullable Function<BlockPos, @Nullable BlockState> fakeLookup;
+ 
+     public PathfindingContext(final CollisionGetter level, final Mob mob) {
+         this.level = level;
+-        // loqqin - общий кэш мира хранит типы по настоящим блокам, моб с physicsViewer считает их по фейковым
+-        if (mob.level() instanceof ServerLevel serverLevel && mob.physicsViewer == null) {
++        if (mob.level() instanceof ServerLevel serverLevel) {
+             this.cache = serverLevel.getPathTypeCache();
+         } else {
+             this.cache = null;
+         }
+ 
+         this.mobPosition = mob.blockPosition();
++        this.fakeLookup = mob.getPhysicsBlockLookup(); // loqqin
+     }
+ 
+     public PathType getPathTypeFromState(final int x, final int y, final int z) {
+         BlockPos pos = this.mutablePos.set(x, y, z);
++        // loqqin - общий кэш мира хранит типы по настоящим блокам, а тип клетки зависит только от её блока: клетка с фейком считается мимо кэша
++        if (this.fakeLookup != null && this.fakeLookup.apply(pos) != null) {
++            return WalkNodeEvaluator.getPathTypeFromState(this.level, pos);
++        }
+         return this.cache == null ? WalkNodeEvaluator.getPathTypeFromState(this.level, pos) : this.cache.getOrCompute(this.level, pos);
+     }
+ 
