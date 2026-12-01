@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:24:58 +0200
+Subject: [PATCH] loqqin fakeblocks navigation lookup
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index d481f37709e62180878671896b7b191d650713b8..3e61ad220961b1b7edb36ad8c84bac87bb3dcae7 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -310,10 +310,20 @@ public abstract class Entity
+         return serverLevel.getServer().getPlayerList().getPlayer(this.physicsViewer);
+     }
+ 
++    // фейковые блоки physicsViewer для прохода по многим блокам (net.FakeBlocks.lookup): брать один раз на проход. null - фейков нет
++    public java.util.function.@Nullable Function<BlockPos, @Nullable BlockState> getPhysicsBlockLookup() {
++        final ServerPlayer viewer = this.getPhysicsViewer();
++        return viewer == null ? null : net.FakeBlocks.lookupFor(viewer, (ServerLevel) this.level());
++    }
++
+     // блок, как его видит physicsViewer (фейковый из net.FakeBlocks), без него - настоящий
+     public BlockState getPhysicsBlockState(final BlockPos pos) {
+-        final ServerPlayer viewer = this.getPhysicsViewer();
+-        return viewer == null ? this.level().getBlockState(pos) : net.FakeBlocks.function.apply(viewer, pos.immutable(), (ServerLevel) this.level());
++        return getPhysicsBlockState(this.getPhysicsBlockLookup(), this.level(), pos);
++    }
++
++    public static BlockState getPhysicsBlockState(final java.util.function.@Nullable Function<BlockPos, @Nullable BlockState> lookup, final BlockGetter level, final BlockPos pos) {
++        final BlockState fake = lookup == null ? null : lookup.apply(pos);
++        return fake != null ? fake : level.getBlockState(pos);
+     }
+     // loqqin end
+     protected final RandomSource random = SHARED_RANDOM; // Paper - Share random for entities to make them more random
+diff --git a/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java b/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
+index eb0a4fab65047bcbdfa3bf655bdb24aeb3c6e06c..715d394058c4c88fdaa8701b727a7cad76571783 100644
+--- a/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
+@@ -55,10 +55,11 @@ public class GroundPathNavigation extends PathNavigation {
+     }
+ 
+     private BlockPos findSurfacePosition(final LevelChunk chunk, BlockPos pos, final int reachRange) {
+-        if (this.getSurfaceState(chunk, pos).isAir()) {
++        final java.util.function.Function<BlockPos, BlockState> fakeLookup = this.mob.getPhysicsBlockLookup(); // loqqin - фейковые блоки physicsViewer
++        if (getSurfaceState(chunk, fakeLookup, pos).isAir()) {
+             BlockPos.MutableBlockPos columnPos = pos.mutable().move(Direction.DOWN);
+ 
+-            while (columnPos.getY() >= this.level.getMinY() && this.getSurfaceState(chunk, columnPos).isAir()) {
++            while (columnPos.getY() >= this.level.getMinY() && getSurfaceState(chunk, fakeLookup, columnPos).isAir()) {
+                 columnPos.move(Direction.DOWN);
+             }
+ 
+@@ -68,20 +69,20 @@ public class GroundPathNavigation extends PathNavigation {
+ 
+             columnPos.setY(pos.getY() + 1);
+ 
+-            while (columnPos.getY() <= this.level.getMaxY() && this.getSurfaceState(chunk, columnPos).isAir()) {
++            while (columnPos.getY() <= this.level.getMaxY() && getSurfaceState(chunk, fakeLookup, columnPos).isAir()) {
+                 columnPos.move(Direction.UP);
+             }
+ 
+             pos = columnPos;
+         }
+ 
+-        if (!this.getSurfaceState(chunk, pos).isSolid()) {
++        if (!getSurfaceState(chunk, fakeLookup, pos).isSolid()) {
+             return pos;
+         }
+ 
+         BlockPos.MutableBlockPos columnPos = pos.mutable().move(Direction.UP);
+ 
+-        while (columnPos.getY() <= this.level.getMaxY() && this.getSurfaceState(chunk, columnPos).isSolid()) {
++        while (columnPos.getY() <= this.level.getMaxY() && getSurfaceState(chunk, fakeLookup, columnPos).isSolid()) {
+             columnPos.move(Direction.UP);
+         }
+ 
+@@ -89,8 +90,8 @@ public class GroundPathNavigation extends PathNavigation {
+     }
+ 
+     // loqqin start - фейковые блоки physicsViewer
+-    private BlockState getSurfaceState(final LevelChunk chunk, final BlockPos pos) {
+-        return this.mob.physicsViewer == null ? chunk.getBlockState(pos) : this.mob.getPhysicsBlockState(pos);
++    private static BlockState getSurfaceState(final LevelChunk chunk, final java.util.function.@org.jspecify.annotations.Nullable Function<BlockPos, BlockState> fakeLookup, final BlockPos pos) {
++        return net.minecraft.world.entity.Entity.getPhysicsBlockState(fakeLookup, chunk, pos);
+     }
+     // loqqin end
+ 
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+index 1df09a6e225501115f6a8c41dd270e1d19a8f413..adb68e5a77d5e4e93df6a59db4a2c14c72887aaf 100644
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -294,9 +294,10 @@ public abstract class PathNavigation {
+     protected double getGroundY(final Vec3 target) {
+         BlockPos blockPos = BlockPos.containing(target);
+         // loqqin start - фейковые блоки physicsViewer
+-        if (this.mob.physicsViewer != null) {
++        final java.util.function.Function<BlockPos, BlockState> fakeLookup = this.mob.getPhysicsBlockLookup();
++        if (fakeLookup != null) {
+             BlockPos below = blockPos.below();
+-            BlockState belowState = this.mob.getPhysicsBlockState(below);
++            BlockState belowState = net.minecraft.world.entity.Entity.getPhysicsBlockState(fakeLookup, this.level, below);
+             if (belowState.isAir()) {
+                 return target.y;
+             }
+@@ -418,10 +419,11 @@ public abstract class PathNavigation {
+ 
+     protected void trimPath() {
+         if (this.path != null) {
++            final java.util.function.Function<BlockPos, BlockState> fakeLookup = this.mob.getPhysicsBlockLookup(); // loqqin - фейковые блоки physicsViewer
+             for (int i = 0; i < this.path.getNodeCount(); i++) {
+                 Node node = this.path.getNode(i);
+                 Node nextNode = i + 1 < this.path.getNodeCount() ? this.path.getNode(i + 1) : null;
+-                BlockState state = this.mob.getPhysicsBlockState(new BlockPos(node.x, node.y, node.z)); // loqqin - фейковые блоки physicsViewer
++                BlockState state = net.minecraft.world.entity.Entity.getPhysicsBlockState(fakeLookup, this.level, new BlockPos(node.x, node.y, node.z)); // loqqin - фейковые блоки physicsViewer
+                 if (state.is(BlockTags.CAULDRONS)) {
+                     this.path.replaceNode(i, node.cloneAndMove(node.x, node.y + 1, node.z));
+                     if (nextNode != null && node.y >= nextNode.y) {
