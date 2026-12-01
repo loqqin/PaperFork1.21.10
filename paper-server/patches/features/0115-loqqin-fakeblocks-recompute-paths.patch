@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:25:10 +0200
+Subject: [PATCH] loqqin fakeblocks recompute paths
+
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index ba45f5dd03ce0235a1270acd75aa3fe607d600b1..1172d3a201160ef247c5422f07f8eb9d51c332a9 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1911,6 +1911,31 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         } // Paper - option to disable pathfinding updates
+     }
+ 
++    // loqqin start - фейковый блок игрока (net.FakeBlocks) сменился: мобы с этим physicsViewer пересчитывают путь, как sendBlockUpdated для настоящих блоков
++    public void loqqinFakeBlockUpdated(final UUID viewer, final BlockPos pos, final BlockState old, final BlockState current) {
++        if (this.isUpdatingNavigations || !this.paperConfig().misc.updatePathfindingOnBlockUpdate) {
++            return;
++        }
++        if (!Shapes.joinIsNotEmpty(old.getCollisionShape(this, pos), current.getCollisionShape(this, pos), BooleanOp.NOT_SAME)) {
++            return;
++        }
++        List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
++        for (Mob navigatingMob : this.navigatingMobs) {
++            if (viewer.equals(navigatingMob.physicsViewer) && navigatingMob.getNavigation().shouldRecomputePath(pos)) {
++                navigationsToUpdate.add(navigatingMob.getNavigation());
++            }
++        }
++        try {
++            this.isUpdatingNavigations = true;
++            for (PathNavigation navigation : navigationsToUpdate) {
++                navigation.recomputePath();
++            }
++        } finally {
++            this.isUpdatingNavigations = false;
++        }
++    }
++    // loqqin end
++
+     @Override
+     public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock) {
+         // CraftBukkit start
