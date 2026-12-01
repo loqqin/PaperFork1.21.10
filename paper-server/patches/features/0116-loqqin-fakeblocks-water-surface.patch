@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:29:47 +0200
+Subject: [PATCH] loqqin fakeblocks water surface
+
+
+diff --git a/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java b/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
+index 715d394058c4c88fdaa8701b727a7cad76571783..6de4dedcec5d6edcc417af3ee99d163a3ed6023e 100644
+--- a/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
+@@ -103,11 +103,12 @@ public class GroundPathNavigation extends PathNavigation {
+     private int getSurfaceY() {
+         if (this.mob.isInWater() && this.canFloat()) {
+             int surface = this.mob.getBlockY();
+-            BlockState state = this.level.getBlockState(BlockPos.containing(this.mob.getX(), surface, this.mob.getZ()));
++            final java.util.function.Function<BlockPos, BlockState> fakeLookup = this.mob.getPhysicsBlockLookup(); // loqqin - фейковые блоки physicsViewer
++            BlockState state = net.minecraft.world.entity.Entity.getPhysicsBlockState(fakeLookup, this.level, BlockPos.containing(this.mob.getX(), surface, this.mob.getZ())); // loqqin
+             int steps = 0;
+ 
+             while (state.is(Blocks.WATER)) {
+-                state = this.level.getBlockState(BlockPos.containing(this.mob.getX(), ++surface, this.mob.getZ()));
++                state = net.minecraft.world.entity.Entity.getPhysicsBlockState(fakeLookup, this.level, BlockPos.containing(this.mob.getX(), ++surface, this.mob.getZ())); // loqqin
+                 if (++steps > 16) {
+                     return this.mob.getBlockY();
+                 }
