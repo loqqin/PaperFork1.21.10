@@ -1,0 +1,245 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:11:49 +0200
+Subject: [PATCH] loqqin fakeblocks pathfinding
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 221cc278d7e0166f792e78c79dd3dc90db3c2837..d481f37709e62180878671896b7b191d650713b8 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -309,6 +309,12 @@ public abstract class Entity
+         }
+         return serverLevel.getServer().getPlayerList().getPlayer(this.physicsViewer);
+     }
++
++    // блок, как его видит physicsViewer (фейковый из net.FakeBlocks), без него - настоящий
++    public BlockState getPhysicsBlockState(final BlockPos pos) {
++        final ServerPlayer viewer = this.getPhysicsViewer();
++        return viewer == null ? this.level().getBlockState(pos) : net.FakeBlocks.function.apply(viewer, pos.immutable(), (ServerLevel) this.level());
++    }
+     // loqqin end
+     protected final RandomSource random = SHARED_RANDOM; // Paper - Share random for entities to make them more random
+     public int tickCount;
+diff --git a/net/minecraft/world/entity/ai/control/MoveControl.java b/net/minecraft/world/entity/ai/control/MoveControl.java
+index 2c9b7ef8ed87b42807f5adc9545d692105c91c6b..3ef0826e44d9c622fb5a200c63bcb676a2a347e4 100644
+--- a/net/minecraft/world/entity/ai/control/MoveControl.java
++++ b/net/minecraft/world/entity/ai/control/MoveControl.java
+@@ -96,7 +96,7 @@ public class MoveControl<T extends Mob> implements Control {
+             this.mob.setYRot(this.rotlerp(this.mob.getYRot(), yRotD, 90.0F));
+             this.mob.setSpeed((float)(this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED)));
+             BlockPos pos = this.mob.blockPosition();
+-            BlockState blockState = this.mob.level().getBlockState(pos);
++            BlockState blockState = this.mob.getPhysicsBlockState(pos); // loqqin - фейковые блоки physicsViewer
+             VoxelShape shape = blockState.getCollisionShape(this.mob.level(), pos);
+             if (yd > this.mob.maxUpStep() && xd * xd + zd * zd < Math.max(1.0F, this.mob.getBbWidth())
+                 || !shape.isEmpty()
+diff --git a/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java b/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
+index de82fe68fabd0a0c1b425cb0ba7b2e244cfc8eb8..eb0a4fab65047bcbdfa3bf655bdb24aeb3c6e06c 100644
+--- a/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/GroundPathNavigation.java
+@@ -55,10 +55,10 @@ public class GroundPathNavigation extends PathNavigation {
+     }
+ 
+     private BlockPos findSurfacePosition(final LevelChunk chunk, BlockPos pos, final int reachRange) {
+-        if (chunk.getBlockState(pos).isAir()) {
++        if (this.getSurfaceState(chunk, pos).isAir()) {
+             BlockPos.MutableBlockPos columnPos = pos.mutable().move(Direction.DOWN);
+ 
+-            while (columnPos.getY() >= this.level.getMinY() && chunk.getBlockState(columnPos).isAir()) {
++            while (columnPos.getY() >= this.level.getMinY() && this.getSurfaceState(chunk, columnPos).isAir()) {
+                 columnPos.move(Direction.DOWN);
+             }
+ 
+@@ -68,26 +68,32 @@ public class GroundPathNavigation extends PathNavigation {
+ 
+             columnPos.setY(pos.getY() + 1);
+ 
+-            while (columnPos.getY() <= this.level.getMaxY() && chunk.getBlockState(columnPos).isAir()) {
++            while (columnPos.getY() <= this.level.getMaxY() && this.getSurfaceState(chunk, columnPos).isAir()) {
+                 columnPos.move(Direction.UP);
+             }
+ 
+             pos = columnPos;
+         }
+ 
+-        if (!chunk.getBlockState(pos).isSolid()) {
++        if (!this.getSurfaceState(chunk, pos).isSolid()) {
+             return pos;
+         }
+ 
+         BlockPos.MutableBlockPos columnPos = pos.mutable().move(Direction.UP);
+ 
+-        while (columnPos.getY() <= this.level.getMaxY() && chunk.getBlockState(columnPos).isSolid()) {
++        while (columnPos.getY() <= this.level.getMaxY() && this.getSurfaceState(chunk, columnPos).isSolid()) {
+             columnPos.move(Direction.UP);
+         }
+ 
+         return columnPos.immutable();
+     }
+ 
++    // loqqin start - фейковые блоки physicsViewer
++    private BlockState getSurfaceState(final LevelChunk chunk, final BlockPos pos) {
++        return this.mob.physicsViewer == null ? chunk.getBlockState(pos) : this.mob.getPhysicsBlockState(pos);
++    }
++    // loqqin end
++
+     @Override
+     public Path createPath(final Entity target, final int reachRange) {
+         return this.createPath(target.blockPosition(), target, reachRange); // Paper - EntityPathfindEvent
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+index 8b417149afa667706fa559358438bb55052aa1a1..1df09a6e225501115f6a8c41dd270e1d19a8f413 100644
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -192,7 +192,7 @@ public abstract class PathNavigation {
+         profiler.push("pathfind");
+         BlockPos fromPos = above ? this.mob.blockPosition().above() : this.mob.blockPosition();
+         int radius = (int)(maxPathLength + radiusOffset);
+-        PathNavigationRegion region = new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius));
++        PathNavigationRegion region = new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius), this.mob.getPhysicsViewer()); // loqqin - фейковые блоки physicsViewer
+         Path path = this.pathFinder.findPath(region, this.mob, targets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier);
+         profiler.pop();
+         if (path != null && path.getTarget() != null) {
+@@ -293,6 +293,17 @@ public abstract class PathNavigation {
+ 
+     protected double getGroundY(final Vec3 target) {
+         BlockPos blockPos = BlockPos.containing(target);
++        // loqqin start - фейковые блоки physicsViewer
++        if (this.mob.physicsViewer != null) {
++            BlockPos below = blockPos.below();
++            BlockState belowState = this.mob.getPhysicsBlockState(below);
++            if (belowState.isAir()) {
++                return target.y;
++            }
++            net.minecraft.world.phys.shapes.VoxelShape shape = belowState.getCollisionShape(this.level, below);
++            return below.getY() + (shape.isEmpty() ? 0.0 : shape.max(net.minecraft.core.Direction.Axis.Y));
++        }
++        // loqqin end
+         return this.level.getBlockState(blockPos.below()).isAir() ? target.y : WalkNodeEvaluator.getFloorLevel(this.level, blockPos);
+     }
+ 
+@@ -410,7 +421,7 @@ public abstract class PathNavigation {
+             for (int i = 0; i < this.path.getNodeCount(); i++) {
+                 Node node = this.path.getNode(i);
+                 Node nextNode = i + 1 < this.path.getNodeCount() ? this.path.getNode(i + 1) : null;
+-                BlockState state = this.level.getBlockState(new BlockPos(node.x, node.y, node.z));
++                BlockState state = this.mob.getPhysicsBlockState(new BlockPos(node.x, node.y, node.z)); // loqqin - фейковые блоки physicsViewer
+                 if (state.is(BlockTags.CAULDRONS)) {
+                     this.path.replaceNode(i, node.cloneAndMove(node.x, node.y + 1, node.z));
+                     if (nextNode != null && node.y >= nextNode.y) {
+@@ -439,7 +450,7 @@ public abstract class PathNavigation {
+ 
+     public boolean isStableDestination(final BlockPos pos) {
+         BlockPos below = pos.below();
+-        return this.level.getBlockState(below).isSolidRender();
++        return this.mob.getPhysicsBlockState(below).isSolidRender(); // loqqin - фейковые блоки physicsViewer
+     }
+ 
+     public NodeEvaluator getNodeEvaluator() {
+diff --git a/net/minecraft/world/level/PathNavigationRegion.java b/net/minecraft/world/level/PathNavigationRegion.java
+index 24e82cff2bc2908852bcd4f1367b54690a65e2da..18182c5bca9cf24bbe895e827c46e0888f25f69f 100644
+--- a/net/minecraft/world/level/PathNavigationRegion.java
++++ b/net/minecraft/world/level/PathNavigationRegion.java
+@@ -30,9 +30,25 @@ public class PathNavigationRegion implements CollisionGetter {
+     protected boolean allEmpty;
+     protected final Level level;
+     private final Supplier<Holder<Biome>> plains;
++    // loqqin start - патчфайндер моба с physicsViewer видит фейковые блоки этого игрока (net.FakeBlocks), как их видит его клиент
++    private final net.minecraft.server.level.@Nullable ServerPlayer fakeViewer;
++
++    // только в загруженных чанках региона: в остальных FakeBlocks.function загрузил бы чанк через level.getBlockState
++    private @Nullable BlockState getFakeBlockState(final BlockPos pos) {
++        if (this.fakeViewer == null || this.getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4) == null) {
++            return null;
++        }
++        return net.FakeBlocks.function.apply(this.fakeViewer, pos.immutable(), (net.minecraft.server.level.ServerLevel) this.level);
++    }
+ 
+     public PathNavigationRegion(final Level level, final BlockPos start, final BlockPos end) {
++        this(level, start, end, null);
++    }
++    // loqqin end
++
++    public PathNavigationRegion(final Level level, final BlockPos start, final BlockPos end, final net.minecraft.server.level.@Nullable ServerPlayer fakeViewer) { // loqqin
+         this.level = level;
++        this.fakeViewer = level instanceof net.minecraft.server.level.ServerLevel ? fakeViewer : null; // loqqin
+         this.plains = Suppliers.memoize(() -> level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS));
+         this.centerX = SectionPos.blockToSectionCoord(start.getX());
+         this.centerZ = SectionPos.blockToSectionCoord(start.getZ());
+@@ -90,6 +106,12 @@ public class PathNavigationRegion implements CollisionGetter {
+     @Nullable
+     @Override
+     public final FluidState getFluidIfLoaded(BlockPos pos) {
++        // loqqin start
++        BlockState fake = this.getFakeBlockState(pos);
++        if (fake != null) {
++            return fake.getFluidState();
++        }
++        // loqqin end
+         ChunkAccess chunk = getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4);
+         return chunk == null ? null : chunk.getFluidState(pos);
+     }
+@@ -97,6 +119,12 @@ public class PathNavigationRegion implements CollisionGetter {
+     @Nullable
+     @Override
+     public final BlockState getBlockStateIfLoaded(BlockPos pos) {
++        // loqqin start
++        BlockState fake = this.getFakeBlockState(pos);
++        if (fake != null) {
++            return fake;
++        }
++        // loqqin end
+         ChunkAccess chunk = getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4);
+         return chunk == null ? null : chunk.getBlockState(pos);
+     }
+@@ -109,6 +137,10 @@ public class PathNavigationRegion implements CollisionGetter {
+ 
+     @Override
+     public BlockGetter getChunkForCollisions(final int chunkX, final int chunkZ) {
++        // loqqin - BlockCollisions читает блоки из чанка напрямую, а регион с fakeViewer подменяет их в getBlockState
++        if (this.fakeViewer != null) {
++            return this;
++        }
+         return this.getChunk(chunkX, chunkZ);
+     }
+ 
+@@ -128,6 +160,12 @@ public class PathNavigationRegion implements CollisionGetter {
+         if (this.isOutsideBuildHeight(pos)) {
+             return Blocks.AIR.defaultBlockState();
+         }
++        // loqqin start
++        BlockState fake = this.getFakeBlockState(pos);
++        if (fake != null) {
++            return fake;
++        }
++        // loqqin end
+ 
+         ChunkAccess chunk = this.getChunk(pos);
+         return chunk.getBlockState(pos);
+@@ -138,6 +176,12 @@ public class PathNavigationRegion implements CollisionGetter {
+         if (this.isOutsideBuildHeight(pos)) {
+             return Fluids.EMPTY.defaultFluidState();
+         }
++        // loqqin start
++        BlockState fake = this.getFakeBlockState(pos);
++        if (fake != null) {
++            return fake.getFluidState();
++        }
++        // loqqin end
+ 
+         ChunkAccess chunk = this.getChunk(pos);
+         return chunk.getFluidState(pos);
+diff --git a/net/minecraft/world/level/pathfinder/PathfindingContext.java b/net/minecraft/world/level/pathfinder/PathfindingContext.java
+index 64e1a34de133beccb90486f247e7e74d6535941f..aabe673ee8e318115f9d0da72ca059cc9e05fc65 100644
+--- a/net/minecraft/world/level/pathfinder/PathfindingContext.java
++++ b/net/minecraft/world/level/pathfinder/PathfindingContext.java
+@@ -15,7 +15,8 @@ public class PathfindingContext {
+ 
+     public PathfindingContext(final CollisionGetter level, final Mob mob) {
+         this.level = level;
+-        if (mob.level() instanceof ServerLevel serverLevel) {
++        // loqqin - общий кэш мира хранит типы по настоящим блокам, моб с physicsViewer считает их по фейковым
++        if (mob.level() instanceof ServerLevel serverLevel && mob.physicsViewer == null) {
+             this.cache = serverLevel.getPathTypeCache();
+         } else {
+             this.cache = null;
