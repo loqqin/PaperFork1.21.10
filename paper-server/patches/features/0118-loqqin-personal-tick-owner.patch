@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:47:16 +0200
+Subject: [PATCH] loqqin personal tick owner
+
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 1172d3a201160ef247c5422f07f8eb9d51c332a9..84263e386d6c9a4e0d68554d4fde370c8aac2e1b 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -893,7 +893,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+                 .forEach(
+                     entity -> {
+                         if (!entity.isRemoved()) {
+-                            if (!tickRateManager.isEntityFrozen(entity)) {
++                            if (!tickRateManager.isEntityFrozen(entity) && this.isTickOwnerNearby(entity)) { // loqqin - tickOwner
+                                 profiler.push("checkDespawn");
+                                 entity.checkDespawn();
+                                 profiler.pop();
+@@ -1401,6 +1401,27 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+     // Paper end - log detailed entity tick information
+ 
++    // loqqin start - сущность с tickOwner тикает, только если её чанк в дистанции симуляции владельца
++    private boolean isTickOwnerNearby(final Entity entity) {
++        final java.util.UUID owner = entity.tickOwner;
++        if (owner == null) {
++            return true;
++        }
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> inRange =
++            this.moonrise$getNearbyPlayers().getPlayers(entity.chunkPosition(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        if (inRange == null) {
++            return false;
++        }
++        final ServerPlayer[] players = inRange.getRawDataUnchecked();
++        for (int i = 0, len = inRange.size(); i < len; i++) {
++            if (owner.equals(players[i].getUUID())) {
++                return true;
++            }
++        }
++        return false;
++    }
++    // loqqin end
++
+     public void tickNonPassenger(final Entity entity) {
+         // Paper start - log detailed entity tick information
+         ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread("Cannot tick an entity off-main");
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 3e61ad220961b1b7edb36ad8c84bac87bb3dcae7..02fed48b6ebf933e6e3bb0d3062e890c65fa3846 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -326,6 +326,10 @@ public abstract class Entity
+         return fake != null ? fake : level.getBlockState(pos);
+     }
+     // loqqin end
++    // loqqin start - персональная сущность тикает, только пока её чанк в дистанции симуляции этого игрока (ServerLevel.isTickOwnerNearby):
++    // чанк, прогруженный другим игроком, её не будит. Не сохраняется в NBT
++    public @Nullable UUID tickOwner;
++    // loqqin end
+     protected final RandomSource random = SHARED_RANDOM; // Paper - Share random for entities to make them more random
+     public int tickCount;
+     private int remainingFireTicks;
