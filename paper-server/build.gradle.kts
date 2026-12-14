@@ -213,11 +213,18 @@ dependencies {
 // configurate files for the unsigned ones from an artifact view.
 val signatureStrippedRuntime = configurations.runtimeClasspath.get().incoming.artifactView {
     attributes.attribute(jarSignatureStripped, true)
+    // Only external configurate modules need stripping. Keeping project artifacts (paper-api) out of the view prevents
+    // the transform from running on a jar that does not exist yet when the task graph is calculated on a clean build.
+    componentFilter {
+        it is org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
+            it.group == "org.spongepowered" &&
+            it.module.startsWith("configurate-")
+    }
 }
 tasks.withType<io.papermc.paperweight.tasks.CreateBundlerJar>().configureEach {
     val runtimeArtifacts = configurations.runtimeClasspath.flatMap { it.incoming.artifacts.resolvedArtifacts }
     val strippedArtifacts = signatureStrippedRuntime.artifacts.resolvedArtifacts
-    libraryArtifactsFiles.from(signatureStrippedRuntime.files)
+    libraryArtifactsFiles.from(configurations.runtimeClasspath, signatureStrippedRuntime.files)
     libraryArtifacts.set(runtimeArtifacts.zip(strippedArtifacts) { artifacts, stripped ->
         val unsignedFiles = stripped.map { it.file }.filter { it.name.startsWith("configurate-") }.associateBy { it.name }
         artifacts.filter {
@@ -415,4 +422,11 @@ fill {
             }
         }
     }
+}
+
+// Refreshes the server jar paper-api compiles against (see paper-api/build.gradle.kts).
+tasks.register<Copy>("updateServerBootstrapJar") {
+    from(tasks.jar)
+    into(rootProject.layout.projectDirectory.dir("libs"))
+    rename { "paper-server-bootstrap.jar" }
 }

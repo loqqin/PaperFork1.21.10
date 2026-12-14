@@ -52,6 +52,10 @@ abstract class MockitoAgentProvider : CommandLineArgumentProvider {
     }
 }
 
+val serverBootstrapJar: File = rootProject.file(
+    providers.gradleProperty("paperServerBootstrapJar").getOrElse("libs/paper-server-bootstrap.jar")
+)
+
 dependencies {
     // api dependencies are listed transitively to API consumers
     api("com.google.guava:guava:33.6.0-jre")
@@ -95,8 +99,9 @@ dependencies {
     testCompileOnly(checkerQual)
 
     apiAndDocs("org.jspecify:jspecify:1.0.0")
-    compileOnly(files("${rootProject.projectDir}/paper-server/build/libs/paper-server-26.2.local-SNAPSHOT.jar"))
-    compileOnly(files("${rootProject.projectDir}/paper-server/build/tmp/macheRemapJar/remapped.jar"))
+    // paper-api uses server classes (CraftItemStack, NMS), so it compiles against a previously built server jar.
+    // The copy lives outside build/ so `clean` does not remove it; refresh it with :paper-server:updateServerBootstrapJar.
+    compileOnly(files(serverBootstrapJar))
 
     // Test dependencies
     testImplementation("org.apache.commons:commons-lang3:3.20.0")
@@ -262,4 +267,17 @@ val scanJarForBadCalls by tasks.registering(io.papermc.paperweight.tasks.ScanJar
 }
 tasks.check {
     dependsOn(scanJarForBadCalls)
+}
+
+tasks.compileJava {
+    val bootstrapJar = serverBootstrapJar
+    doFirst {
+        if (!bootstrapJar.isFile) {
+            throw GradleException(
+                "Server jar for compiling paper-api not found: $bootstrapJar\n" +
+                    "Copy a built Paper server jar there (e.g. META-INF/versions/<ver>/paper-<ver>.jar from a bundler), " +
+                    "or set -PpaperServerBootstrapJar=<path> / paperServerBootstrapJar in ~/.gradle/gradle.properties."
+            )
+        }
+    }
 }
