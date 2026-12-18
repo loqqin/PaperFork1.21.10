@@ -17,7 +17,10 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.CodeSigner;
+import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -27,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarFile;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
@@ -40,6 +44,10 @@ public class PaperPluginClassLoader extends PaperSimplePluginClassLoader impleme
     static {
         registerAsParallelCapable();
     }
+
+    // классы, которых нет в jar, но которые появились после хотсвапа (singlehotswap пишет их в build/hotswap-classes/main)
+    @Nullable
+    private static final String HOTSWAP_CLASSES_DIR = System.getProperty("paper.hotswapClassesDir");
 
     private final URLClassLoader libraryLoader;
     private final Set<String> seenIllegalAccess = Collections.newSetFromMap(new ConcurrentHashMap<>());
@@ -153,7 +161,44 @@ public class PaperPluginClassLoader extends PaperSimplePluginClassLoader impleme
             }
         }
 
+        Class<?> hotswapClass = this.findHotswapClass(name);
+        if (hotswapClass != null) {
+            return hotswapClass;
+        }
+
         throw new ClassNotFoundException(name);
+    }
+
+    // вызывается только там, где иначе был бы ClassNotFoundException; без -Dpaper.hotswapClassesDir ничего не делает
+    @Nullable
+    private Class<?> findHotswapClass(String name) {
+        if (HOTSWAP_CLASSES_DIR == null) {
+            return null;
+        }
+        int dot = name.lastIndexOf('.');
+        // только пакеты, из которых этот загрузчик уже грузил классы своего jar, иначе чужой плагин через группу получит класс себе
+        if (dot == -1 || this.getDefinedPackage(name.substring(0, dot)) == null) {
+            return null;
+        }
+        Path file = Path.of(HOTSWAP_CLASSES_DIR).resolve(name.replace('.', '/') + ".class");
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        synchronized (this.getClassLoadingLock(name)) {
+            Class<?> loaded = this.findLoadedClass(name);
+            if (loaded != null) {
+                return loaded;
+            }
+            try {
+                byte[] bytes = Files.readAllBytes(file);
+                Class<?> clazz = this.defineClass(name, bytes, 0, bytes.length, new CodeSource(this.jarUrl, (CodeSigner[]) null));
+                this.logger.info("Hotswap: loaded new class " + name + " from " + file);
+                return clazz;
+            } catch (IOException | LinkageError e) {
+                this.logger.log(Level.WARNING, "Hotswap: could not load " + name + " from " + file, e);
+                return null;
+            }
+        }
     }
 
     @Override
