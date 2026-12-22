@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 19:02:35 +0200
+Subject: [PATCH] loqqin skip startup save
+
+
+diff --git a/net/minecraft/server/dedicated/DedicatedServer.java b/net/minecraft/server/dedicated/DedicatedServer.java
+index 0b6d7f99edde802cb464baa5a4b2b4a4dcce684a..a04cc4518e4215a8347f052bc34c4fcaaa409760 100644
+--- a/net/minecraft/server/dedicated/DedicatedServer.java
++++ b/net/minecraft/server/dedicated/DedicatedServer.java
+@@ -367,7 +367,7 @@ public class DedicatedServer extends MinecraftServer implements ServerInterface
+             LOGGER.info("JMX monitoring enabled");
+         }
+ 
+-        this.saveEverything(false, true, true);
++        if (!Boolean.getBoolean("paper.skipStartupSave")) this.saveEverything(false, true, true); // loqqin - отключаемое сохранение миров при старте
+         this.notificationManager().serverStarted();
+         return true;
+     }
