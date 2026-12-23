@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 20:10:50 +0200
+Subject: [PATCH] loqqin spare process
+
+
+diff --git a/net/minecraft/server/Main.java b/net/minecraft/server/Main.java
+index da6e1fa4efbdc5dbea137704cc651e588bb55f61..c75af4562a8b31a7cd7bacaae15e4149f309df11 100644
+--- a/net/minecraft/server/Main.java
++++ b/net/minecraft/server/Main.java
+@@ -125,6 +125,12 @@ public class Main {
+                 JvmProfiler.INSTANCE.start(Environment.SERVER);
+             }
+ 
++            // loqqin start - запасной процесс: реестры готовятся заранее, плагины и миры ждут команды лаунчера
++            final boolean spareProcess = System.getProperty("paper.spareProcess.dir") != null;
++            if (spareProcess) {
++                io.papermc.paper.SpareProcess.prepareAndWait(options);
++            }
++            // loqqin end
+             executeAndLog("plugin initializer manager", () -> {
+                 try {
+                     io.papermc.paper.plugin.PluginInitializerManager.load(options);
+@@ -133,6 +139,7 @@ public class Main {
+                 }
+             }); // Paper
+             executeAndLog("bootstrap", () -> Bootstrap.bootStrap());
++            if (spareProcess) io.papermc.paper.plugin.entrypoint.LaunchEntryPointHandler.enterBootstrappers(); // loqqin - реестры уже готовы, bootStrap() ничего не сделал
+             executeAndLog("bootstrap validate", () -> Bootstrap.validate());
+             // Paper start - Perf: Init DataConverter asynchronously
+             // Init for both of these are fairly expensive class-loading wise. Both are called again below/in MinecraftServer.spin,
+@@ -433,7 +440,7 @@ public class Main {
+         }
+     }
+ 
+-    private static WorldLoader.InitConfig loadOrCreateConfig(
++    public static WorldLoader.InitConfig loadOrCreateConfig( // loqqin - public
+         final DedicatedServerProperties properties, final @Nullable Dynamic<?> levelDataTag, final boolean safeModeEnabled, final PackRepository packRepository
+     ) {
+         boolean initMode;

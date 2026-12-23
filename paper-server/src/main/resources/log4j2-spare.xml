@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Запасной процесс до команды лаунчера: только консоль, чтобы не трогать logs/latest.log работающего сервера -->
+<Configuration status="WARN" shutdownHook="disable" packages="io.papermc.paper.console">
+    <Appenders>
+        <TerminalConsole name="TerminalConsole">
+            <PatternLayout pattern="%highlightError{[%d{HH:mm:ss} %level]: [%logger] %msg%n%xEx{full}}"/>
+        </TerminalConsole>
+    </Appenders>
+    <Loggers>
+        <Root level="info">
+            <AppenderRef ref="TerminalConsole" level="info"/>
+        </Root>
+    </Loggers>
+</Configuration>

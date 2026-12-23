@@ -11,7 +11,7 @@ import joptsimple.util.PathConverter;
 import static java.util.Arrays.asList;
 
 public class Main {
-    public static final java.time.Instant BOOT_TIME = java.time.Instant.now(); // Paper - track initial start time
+    public static java.time.Instant BOOT_TIME = java.time.Instant.now(); // Paper - track initial start time // loqqin - не final: запасной процесс отсчитывает старт от команды
     public static boolean useJline = true;
     public static boolean useConsole = true;
 

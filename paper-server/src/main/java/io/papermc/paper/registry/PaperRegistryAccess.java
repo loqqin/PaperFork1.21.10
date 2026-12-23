@@ -26,6 +26,18 @@ public class PaperRegistryAccess implements RegistryAccess {
     // to this map because that would class-load org.bukkit.Registry which would query this map.
     private final Map<RegistryKey<?>, RegistryHolder<?>> registries = new ConcurrentHashMap<>(); // is "identity" because RegistryKey overrides equals and hashCode
 
+    // loqqin start - пробная загрузка датапаков в запасном процессе: обёртки Bukkit создавать нельзя, иначе константы вроде Enchantment.SHARPNESS навсегда привяжутся к выброшенному реестру
+    private static volatile boolean dryLoad;
+
+    public static void setDryLoad(final boolean value) {
+        dryLoad = value;
+    }
+
+    private static boolean skipInDryLoad(final ResourceKey<?> registryKey) {
+        return dryLoad && !net.minecraft.core.registries.BuiltInRegistries.REGISTRY.containsKey(registryKey.identifier());
+    }
+    // loqqin end
+
     public static PaperRegistryAccess instance() {
         return (PaperRegistryAccess) RegistryAccessHolder.INSTANCE.orElseThrow(() -> new IllegalStateException("No RegistryAccess implementation found"));
     }
@@ -106,6 +118,7 @@ public class PaperRegistryAccess implements RegistryAccess {
     }
 
     public <M> void lockReferenceHolders(final ResourceKey<? extends net.minecraft.core.Registry<M>> resourceKey) {
+        if (skipInDryLoad(resourceKey)) return; // loqqin
         final RegistryEntry<M, Keyed> entry = PaperRegistries.getEntry(resourceKey);
         if (entry == null || !(entry.meta() instanceof final RegistryEntryMeta.ServerSide<M, Keyed> serverSide) || !serverSide.registryTypeMapper().constructorUsesHolder()) {
             return;
@@ -116,6 +129,7 @@ public class PaperRegistryAccess implements RegistryAccess {
 
     @SuppressWarnings("unchecked") // this method should be called right after any new MappedRegistry instances are created to later be used by the server.
     private <M, B extends Keyed, R extends Registry<B>> void registerRegistry(final net.minecraft.core.Registry<M> registry, final boolean replace) {
+        if (skipInDryLoad(registry.key())) return; // loqqin
         final RegistryEntry<M, B> entry = PaperRegistries.getEntry(registry.key());
         if (entry == null) { // skip registries that don't have API entries
             return;
