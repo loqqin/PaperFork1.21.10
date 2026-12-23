@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aaa <121246396+loqqin@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:42:51 +0200
+Subject: [PATCH] sdfsdf
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 386663a3d3743ec745416ee4b55070e7b87e63c0..e57bd0654cbf8caa7ec4e7162a894b5abdad55f0 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1403,13 +1403,11 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                     && this.entity.broadcastToPlayer(player)
+                     && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x(), this.entity.chunkPosition().z());
+                 // Paper end - Configurable entity tracking range by Y
+-                // CraftBukkit start - respect vanish API
+-                if (visibleToPlayer && !player.getBukkitEntity().canSee(this.entity.getBukkitEntity())) { // Paper - only consider hits
+-                    visibleToPlayer = false;
+-                }
+-                // CraftBukkit end
+                 if (visibleToPlayer) {
+-                    if (this.seenBy.add(player.connection)) {
++                    // loqqin start - hideEntity and setVisibleByDefault(false) remove the player from seenBy themselves, so players already in it do not need canSee every tick
++                    if (!this.seenBy.contains(player.connection) && player.getBukkitEntity().canSee(this.entity.getBukkitEntity())) { // CraftBukkit - respect vanish API
++                        this.seenBy.add(player.connection);
++                        // loqqin end
+                         // Paper start - entity tracking events
+                         if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
+                         this.serverEntity.addPairing(player);
