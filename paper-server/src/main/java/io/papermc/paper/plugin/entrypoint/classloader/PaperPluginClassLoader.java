@@ -45,9 +45,12 @@ public class PaperPluginClassLoader extends PaperSimplePluginClassLoader impleme
         registerAsParallelCapable();
     }
 
-    // классы, которых нет в jar, но которые появились после хотсвапа (singlehotswap пишет их в build/hotswap-classes/main)
+    // сюда singlehotswap пишет классы после хотсвапа (build/jps-hotswap при выходе сборки build/jps)
     @Nullable
     private static final String HOTSWAP_CLASSES_DIR = System.getProperty("paper.hotswapClassesDir");
+
+    // не время старта JVM: запасной процесс стартует задолго до загрузки плагинов
+    private final long createdAt = System.currentTimeMillis();
 
     private final URLClassLoader libraryLoader;
     private final Set<String> seenIllegalAccess = Collections.newSetFromMap(new ConcurrentHashMap<>());
@@ -161,27 +164,31 @@ public class PaperPluginClassLoader extends PaperSimplePluginClassLoader impleme
             }
         }
 
-        Class<?> hotswapClass = this.findHotswapClass(name);
-        if (hotswapClass != null) {
-            return hotswapClass;
-        }
-
         throw new ClassNotFoundException(name);
     }
 
-    // вызывается только там, где иначе был бы ClassNotFoundException; без -Dpaper.hotswapClassesDir ничего не делает
+    // Хотсвап пропускает ещё не загруженные классы, поэтому при первой загрузке свежая версия берётся из папки хотсвапа, а не из jar
+    @Override
+    protected Class<?> findClass(String name) throws ClassNotFoundException {
+        Class<?> hotswapClass = this.findHotswapClass(name);
+        return hotswapClass != null ? hotswapClass : super.findClass(name);
+    }
+
+    // без -Dpaper.hotswapClassesDir ничего не делает
     @Nullable
     private Class<?> findHotswapClass(String name) {
         if (HOTSWAP_CLASSES_DIR == null) {
             return null;
         }
-        int dot = name.lastIndexOf('.');
-        // только пакеты, из которых этот загрузчик уже грузил классы своего jar, иначе чужой плагин через группу получит класс себе
-        if (dot == -1 || this.getDefinedPackage(name.substring(0, dot)) == null) {
+        String classPath = name.replace('.', '/') + ".class";
+        Path file = Path.of(HOTSWAP_CLASSES_DIR, classPath);
+        // файлы старше загрузчика остались от прошлого запуска, в jar уже может быть код новее; у отсутствующего файла lastModified = 0
+        if (file.toFile().lastModified() <= this.createdAt) {
             return null;
         }
-        Path file = Path.of(HOTSWAP_CLASSES_DIR).resolve(name.replace('.', '/') + ".class");
-        if (!Files.isRegularFile(file)) {
+        int dot = name.lastIndexOf('.');
+        // только классы своего jar и новые классы в его уже загруженных пакетах, иначе чужой плагин через группу получит класс себе
+        if (this.findResource(classPath) == null && (dot == -1 || this.getDefinedPackage(name.substring(0, dot)) == null)) {
             return null;
         }
         synchronized (this.getClassLoadingLock(name)) {
@@ -192,7 +199,7 @@ public class PaperPluginClassLoader extends PaperSimplePluginClassLoader impleme
             try {
                 byte[] bytes = Files.readAllBytes(file);
                 Class<?> clazz = this.defineClass(name, bytes, 0, bytes.length, new CodeSource(this.jarUrl, (CodeSigner[]) null));
-                this.logger.info("Hotswap: loaded new class " + name + " from " + file);
+                this.logger.info("Hotswap: loaded class " + name + " from " + file);
                 return clazz;
             } catch (IOException | LinkageError e) {
                 this.logger.log(Level.WARNING, "Hotswap: could not load " + name + " from " + file, e);
